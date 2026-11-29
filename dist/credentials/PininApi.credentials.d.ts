@@ -1,0 +1,33 @@
+import type { IAuthenticateGeneric, ICredentialTestFunction, ICredentialType, INodeProperties } from 'n8n-workflow';
+export declare const DEFAULT_BASE_URL = "https://pinin.ai/api/v1";
+/** The one place the credential type name is written down. */
+export declare const PININ_CREDENTIAL_NAME = "pininApi";
+/**
+ * Anything a Pinin API key can see is scoped to the account that minted it, so
+ * the only thing a credential needs to carry is the key itself and, for
+ * self-hosted proxies or a staging deployment, the base URL.
+ *
+ * The key is `pnn_live_…`. It is minted in the Pinin dashboard and can only be
+ * minted by an active Enterprise plan, which is also what the API checks on
+ * every restoration request — see https://pinin.ai/developers/docs.
+ */
+export declare class PininApi implements ICredentialType {
+    name: string;
+    displayName: string;
+    documentationUrl: string;
+    properties: INodeProperties[];
+    /**
+     * Every request made through this credential carries
+     * `Authorization: Bearer pnn_live_…`. `X-API-Key` is accepted by the API as
+     * well, but only for clients that cannot set an Authorization header.
+     */
+    authenticate: IAuthenticateGeneric;
+    /**
+     * `GET /account` is the cheapest authenticated read the API serves, and it
+     * stays readable on an empty balance on purpose, so a blocked account can
+     * still find out that it is blocked. The answer names the plan and the
+     * remaining credits, which is exactly what someone setting this up needs to
+     * see — so the test reports both instead of a bare "connection ok".
+     */
+    test: ICredentialTestFunction;
+}

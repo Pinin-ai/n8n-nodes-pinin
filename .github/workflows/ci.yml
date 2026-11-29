@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Build and test
+        run: npm test
+      - name: The tarball contains what n8n loads
+        run: |
+          node -e '
+            const pkg = require("./package.json");
+            const files = require("child_process").execSync("npm pack --dry-run --json", {encoding: "utf8"});
+            const packed = JSON.parse(files)[0].files.map(f => f.path);
+            const must = [...pkg.n8n.nodes, ...pkg.n8n.credentials, pkg.main];
+            const missing = must.filter(f => !packed.includes(f));
+            if (missing.length) {
+              console.error(`✗ the tarball is missing: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            console.log(`✓ n8n entry points present (${packed.length} files)`);
+          '
