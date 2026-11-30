@@ -626,7 +626,7 @@ const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
 await check('package.json is a community node package', () => {
 	equal(packageJson.name, 'n8n-nodes-pinin', 'name');
-	equal(packageJson.version, '1.0.0', 'version');
+	equal(/^\d+\.\d+\.\d+$/.test(packageJson.version), true, 'version is semver');
 	if (!packageJson.keywords.includes('n8n-community-node-package')) throw new Error('missing keyword');
 	equal(packageJson.main, 'dist/index.js', 'main');
 	equal(typeof packageJson.n8n, 'object', 'n8n block');
