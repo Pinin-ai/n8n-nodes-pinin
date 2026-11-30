@@ -348,26 +348,17 @@ await check('authenticate sends Authorization: Bearer <apiKey>', () => {
 	equal(authenticatedHeaders(CREDENTIAL_TYPE, credentialValues).Authorization, `Bearer ${API_KEY}`, 'resolved header');
 });
 
-await check('credential test reports plan and credit balance', async () => {
-	reset();
-	const result = await credential.test.call(
-		{
-			logger: { debug() {}, info() {}, warn() {}, error() {} },
-			helpers: {
-				// The node now calls the non-deprecated `httpRequest` helper,
-				// whose option key is `url` — the mock mirrors that.
-				httpRequest: async (options) => requestOnce(CREDENTIAL_TYPE, options, credentialValues),
-			},
-		},
-		{ id: '1', name: 'Pinin API', type: CREDENTIAL_TYPE, data: { apiKey: API_KEY, baseUrl } },
-	);
-
-	equal(result.status, 'OK', 'status');
-	includes(result.message, 'enterprise', 'message names the plan');
-	includes(result.message, '998', 'message names the credit balance');
-	equal(last().path, '/account', 'path');
-	equal(last().method, 'GET', 'method');
-	equal(last().headers.authorization, `Bearer ${API_KEY}`, 'authorization');
+// The verification gate reads the packaged credential and only recognises a
+// `request`-based test — a custom test function is reported as "Missing
+// credential test" no matter how well it works in the editor. So the shape is
+// the contract here, not a live call.
+await check('credential test is a declarative request the gate recognises', () => {
+	if (!credential.test || !credential.test.request) {
+		throw new Error('credential.test.request is missing');
+	}
+	equal(credential.test.request.url, '/account', 'url');
+	equal(credential.test.request.method, 'GET', 'method');
+	equal(credential.test.request.baseURL, '={{$credentials.baseUrl}}', 'baseURL');
 });
 
 // --- create ---------------------------------------------------------------

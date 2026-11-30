@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-pinin",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "n8n community node for Pinin photo restoration — restore, colorize, deblur and upscale historical photographs through the Pinin API.",
   "keywords": [
     "n8n-community-node-package",
