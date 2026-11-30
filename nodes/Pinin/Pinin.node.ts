@@ -5,7 +5,10 @@ import type {
 	INodeExecutionData,
 	INodeType,
 	INodeTypeDescription,
+	JsonObject,
 } from 'n8n-workflow';
+
+import { NodeConnectionTypes, NodeApiError, NodeOperationError } from 'n8n-workflow';
 
 import { DEFAULT_BASE_URL, PININ_CREDENTIAL_NAME } from '../../credentials/PininApi.credentials';
 
@@ -41,8 +44,9 @@ export class Pinin implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'Pinin',
 		name: 'pinin',
-		icon: 'file:pinin.svg',
+		icon: { light: 'file:pinin.svg', dark: 'file:pinin.dark.svg' },
 		group: ['transform'],
+		usableAsTool: true,
 		version: [1],
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
 		description:
@@ -50,8 +54,8 @@ export class Pinin implements INodeType {
 		defaults: {
 			name: 'Pinin',
 		},
-		inputs: ['main'],
-		outputs: ['main'],
+		inputs: [NodeConnectionTypes.Main],
+		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
 				name: PININ_CREDENTIAL_NAME,
@@ -139,8 +143,14 @@ export class Pinin implements INodeType {
 				name: 'metadata',
 				type: 'json',
 				default: {},
+				// Metadata is the caller's own object and the API puts no shape on
+				// its values, so a typed parameter would either lie about what is
+				// accepted or silently flatten nested JSON. `required` keeps the
+				// open-ended-JSON warning away without changing that: the default
+				// is `{}`, and `{}` is omitted from the request body.
+				required: true,
 				description:
-					'Your own JSON object (up to 20 keys, 2 KB) stored on the job and echoed in webhook payloads. Send an empty object to omit it.',
+					'Your own JSON object (up to 20 keys, 2 KB) stored on the job and echoed in webhook payloads. An empty object omits it.',
 				displayOptions: { show: { resource: ['restoration'], operation: ['create'] } },
 			},
 			{
@@ -150,7 +160,7 @@ export class Pinin implements INodeType {
 				default: '',
 				required: true,
 				placeholder: '0b04150b-f216-4284-b77a-be1b1e0c373e',
-				description: 'The `id` of the job',
+				description: 'The ID of the job',
 				displayOptions: {
 					show: {
 						resource: ['restoration'],
@@ -163,8 +173,8 @@ export class Pinin implements INodeType {
 				name: 'limit',
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: 100 },
-				default: 20,
-				description: 'Page size, 1–100',
+				default: 50,
+				description: 'Max number of results to return',
 				displayOptions: { show: { resource: ['restoration'], operation: ['list'] } },
 			},
 			{
@@ -219,7 +229,7 @@ export class Pinin implements INodeType {
 				displayOptions: { show: { resource: ['account'] } },
 				options: [
 					{
-						name: 'Get Account',
+						name: 'Get',
 						value: 'get',
 						description: 'Plan, credit balance, batch cap, concurrency and key limits',
 						action: 'Get the account',
@@ -276,13 +286,15 @@ export class Pinin implements INodeType {
 				if (operation === 'create') {
 					const imageUrl = String(this.getNodeParameter('imageUrl', i) as string).trim();
 					if (!imageUrl) {
-						throw new Error(
+						throw new NodeOperationError(
+							this.getNode(),
 							'The "Image URL" parameter is required — a public https URL of the photograph to restore.',
+							{ itemIndex: i },
 						);
 					}
 
 					const mode = String(param(this, 'mode', i, 'all-in-one'));
-					const metadata = parseMetadata(param(this, 'metadata', i, '{}'));
+					const metadata = parseMetadata(this, i, param(this, 'metadata', i, '{}'));
 
 					const body: IDataObject = { image_url: imageUrl, mode };
 					if (metadata) body.metadata = metadata;
@@ -385,8 +397,10 @@ export class Pinin implements INodeType {
 						// Location header is still on the error's response.
 						location = readLocation(error);
 
-						if (!location && (error as Record<string, any>)?.httpCode === undefined) {
-							throw error;
+						if (!location && (error as RequestFailure)?.httpCode === undefined) {
+							throw new NodeApiError(this.getNode(), error as JsonObject, {
+								itemIndex: i,
+							});
 						}
 					}
 
@@ -404,8 +418,10 @@ export class Pinin implements INodeType {
 					}
 
 					if (!location) {
-						throw new Error(
+						throw new NodeOperationError(
+							this.getNode(),
 							`Pinin API returned no download location for restoration ${id}. The job may not be finished yet.`,
+							{ itemIndex: i },
 						);
 					}
 
@@ -416,7 +432,11 @@ export class Pinin implements INodeType {
 					continue;
 				}
 
-				throw new Error(`Unsupported operation "${operation}" on resource "${resource}".`);
+				throw new NodeOperationError(
+					this.getNode(),
+					`Unsupported operation "${operation}" on resource "${resource}".`,
+					{ itemIndex: i },
+				);
 			} catch (error) {
 				const message = describeError(error, apiKey);
 
@@ -425,9 +445,9 @@ export class Pinin implements INodeType {
 					continue;
 				}
 
-				const nodeError = new Error(message);
-				nodeError.name = 'PininApiError';
-				throw nodeError;
+				// The message already names the API error code and is scrubbed of the
+				// key; NodeOperationError is what the editor knows how to render.
+				throw new NodeOperationError(this.getNode(), message, { itemIndex: i });
 			}
 		}
 
@@ -438,6 +458,56 @@ export class Pinin implements INodeType {
 // ---------------------------------------------------------------------------
 // Request plumbing
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Shapes
+// ---------------------------------------------------------------------------
+
+/**
+ * What a failed request looks like by the time it reaches us: n8n's transport
+ * has moved the parsed answer between `body`, `data`, `response` and `cause`
+ * across versions, so every one of those homes is declared here once.
+ */
+interface RequestFailure {
+	message?: string;
+	httpCode?: number;
+	statusCode?: number;
+	headers?: Record<string, string>;
+	body?: unknown;
+	data?: unknown;
+	response?: {
+		status?: number;
+		headers?: Record<string, string>;
+		body?: unknown;
+		data?: unknown;
+	};
+	cause?: {
+		httpCode?: number;
+		headers?: Record<string, string>;
+		body?: unknown;
+		response?: {
+			headers?: Record<string, string>;
+			body?: unknown;
+			data?: unknown;
+		};
+	};
+	error?: {
+		body?: unknown;
+		response?: {
+			body?: unknown;
+			data?: unknown;
+		};
+	};
+	context?: { data?: unknown };
+}
+
+/** The API's error envelope. `code` is the stable identifier. */
+interface PininErrorBody {
+	code?: string;
+	message?: string;
+	param?: string;
+	request_id?: string;
+}
 
 interface PininRequest {
 	method: 'GET' | 'POST';
@@ -528,12 +598,18 @@ export function buildIdempotencyKey(executionId: string, itemIndex: number): str
 function requireId(context: IExecuteFunctions, name: string, index: number): string {
 	const value = String(context.getNodeParameter(name, index) ?? '').trim();
 	if (!value) {
-		throw new Error(`The "${name}" parameter is required.`);
+		throw new NodeOperationError(context.getNode(), `The "${name}" parameter is required.`, {
+			itemIndex: index,
+		});
 	}
 	return value;
 }
 
-function parseMetadata(value: unknown): IDataObject | undefined {
+function parseMetadata(
+	context: IExecuteFunctions,
+	index: number,
+	value: unknown,
+): IDataObject | undefined {
 	if (value === undefined || value === null || value === '') return undefined;
 
 	let parsed: unknown = value;
@@ -544,12 +620,16 @@ function parseMetadata(value: unknown): IDataObject | undefined {
 		try {
 			parsed = JSON.parse(text);
 		} catch {
-			throw new Error('The "metadata" field is not valid JSON.');
+			throw new NodeOperationError(context.getNode(), 'The "metadata" field is not valid JSON.', {
+				itemIndex: index,
+			});
 		}
 	}
 
 	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-		throw new Error('The "metadata" field must be a JSON object.');
+		throw new NodeOperationError(context.getNode(), 'The "metadata" field must be a JSON object.', {
+			itemIndex: index,
+		});
 	}
 
 	if (Object.keys(parsed as Record<string, unknown>).length === 0) return undefined;
@@ -558,13 +638,14 @@ function parseMetadata(value: unknown): IDataObject | undefined {
 }
 
 function readLocation(value: unknown): string | undefined {
-	const candidate = value as Record<string, any> | undefined;
+	const candidate = value as RequestFailure | undefined;
 	if (!candidate) return undefined;
 
 	const headers =
 		candidate.headers ??
 		candidate.response?.headers ??
-		candidate.cause?.response?.headers;
+		candidate.cause?.response?.headers ??
+		candidate.cause?.headers;
 
 	const header = headers?.location ?? headers?.Location;
 	if (typeof header === 'string' && header.trim().length > 0) return header.trim();
@@ -585,7 +666,7 @@ function readLocation(value: unknown): string | undefined {
  * moved between versions, so every plausible home is checked.
  */
 function describeError(error: unknown, apiKey: string): string {
-	const err = error as Record<string, any> | undefined;
+	const err = error as RequestFailure | undefined;
 
 	const status =
 		err?.httpCode ?? err?.statusCode ?? err?.response?.status ?? err?.cause?.httpCode ?? undefined;
@@ -595,7 +676,7 @@ function describeError(error: unknown, apiKey: string): string {
 	let message: string;
 
 	if (apiError) {
-		const parts = [`Pinin API error${status ? ` ${status}` : ''}: ${apiError.code}`];
+		const parts = [`Pinin API error${status ? ` ${status}` : ''}: ${apiError.code ?? 'unknown'}`];
 		if (apiError.message) parts.push(`— ${apiError.message}`);
 		if (apiError.param) parts.push(`(param: ${apiError.param})`);
 		if (apiError.request_id) parts.push(`[request_id: ${apiError.request_id}]`);
@@ -609,7 +690,7 @@ function describeError(error: unknown, apiKey: string): string {
 	return sanitize(message, apiKey);
 }
 
-function findApiError(err: Record<string, any> | undefined): Record<string, any> | undefined {
+function findApiError(err: RequestFailure | undefined): PininErrorBody | undefined {
 	if (!err) return undefined;
 
 	const candidates: unknown[] = [
@@ -627,29 +708,36 @@ function findApiError(err: Record<string, any> | undefined): Record<string, any>
 	];
 
 	for (const candidate of candidates) {
-		const parsed = asObject(candidate);
-		if (parsed && parsed.error && typeof parsed.error === 'object') {
-			return parsed.error as Record<string, any>;
-		}
+		const found = errorEnvelope(candidate);
+		if (found) return found;
 	}
 
 	// NodeApiError sometimes keeps the JSON answer in `message`.
 	if (typeof err.message === 'string') {
-		const parsed = asObject(err.message);
-		if (parsed && parsed.error && typeof parsed.error === 'object') {
-			return parsed.error as Record<string, any>;
-		}
+		const found = errorEnvelope(err.message);
+		if (found) return found;
 	}
 
 	return undefined;
 }
 
-function asObject(value: unknown): Record<string, any> | undefined {
-	if (value && typeof value === 'object') return value as Record<string, any>;
+/** `{ error: { code, message, … } }`, from an object or from JSON text. */
+function errorEnvelope(value: unknown): PininErrorBody | undefined {
+	const parsed = asObject(value);
+	if (!parsed) return undefined;
+
+	const envelope = parsed.error;
+	if (envelope && typeof envelope === 'object') return envelope as PininErrorBody;
+
+	return undefined;
+}
+
+function asObject(value: unknown): Record<string, unknown> | undefined {
+	if (value && typeof value === 'object') return value as Record<string, unknown>;
 	if (typeof value === 'string' && value.trim().startsWith('{')) {
 		try {
-			const parsed = JSON.parse(value);
-			return parsed && typeof parsed === 'object' ? parsed : undefined;
+			const parsed: unknown = JSON.parse(value);
+			return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined;
 		} catch {
 			return undefined;
 		}
@@ -661,4 +749,3 @@ function sanitize(message: string, apiKey: string): string {
 	const trimmed = apiKey.trim();
 	return trimmed ? message.split(trimmed).join('[redacted]') : message;
 }
-

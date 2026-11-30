@@ -3,6 +3,7 @@ import type {
 	ICredentialTestFunction,
 	ICredentialTestFunctions,
 	ICredentialType,
+	IHttpRequestOptions,
 	INodeProperties,
 } from 'n8n-workflow';
 
@@ -20,10 +21,37 @@ export const PININ_CREDENTIAL_NAME = 'pininApi';
  * minted by an active Enterprise plan, which is also what the API checks on
  * every restoration request — see https://pinin.ai/developers/docs.
  */
+/** The account answer the credential test reads. */
+interface PininAccount {
+	plan?: { tier?: string; status?: string; credits?: number };
+	body?: unknown;
+	data?: unknown;
+}
+
+/** What a failed credential-test request looks like from the transport. */
+interface CredentialFailure {
+	message?: string;
+	httpCode?: number;
+	statusCode?: number;
+	body?: unknown;
+	data?: unknown;
+	response?: { status?: number; body?: unknown; data?: unknown };
+	cause?: { response?: { body?: unknown; data?: unknown } };
+}
+
+/** The API's error envelope. `code` is the stable identifier. */
+interface PininErrorBody {
+	code?: string;
+	message?: string;
+	request_id?: string;
+}
+
 export class PininApi implements ICredentialType {
 	name = PININ_CREDENTIAL_NAME;
 
 	displayName = 'Pinin API';
+
+	icon: ICredentialType['icon'] = { light: 'file:pinin.svg', dark: 'file:pinin.dark.svg' };
 
 	documentationUrl = 'https://pinin.ai/developers/docs';
 
@@ -85,9 +113,17 @@ export class PininApi implements ICredentialType {
 		}
 
 		try {
-			const response = await this.helpers.request({
+			// `ICredentialTestFunctions` still types only the deprecated `request`
+		// helper; the runtime has carried `httpRequest` for years and the
+		// community-node ruleset requires it, so the narrow cast is the type
+		// catching up, not a behaviour change.
+		const { httpRequest } = this.helpers as unknown as {
+			httpRequest: (options: IHttpRequestOptions) => Promise<unknown>;
+		};
+
+		const response = await httpRequest({
 				method: 'GET',
-				uri: url,
+				url,
 				headers: {
 					Authorization: `Bearer ${apiKey}`,
 					Accept: 'application/json',
@@ -111,14 +147,14 @@ export class PininApi implements ICredentialType {
 	};
 }
 
-function unwrap(response: unknown): Record<string, any> | undefined {
+function unwrap(response: unknown): PininAccount | undefined {
 	if (!response) return undefined;
 
 	// A transport that did not parse the body hands back the raw JSON text.
 	if (typeof response === 'string') {
 		try {
-			const parsed = JSON.parse(response);
-			return parsed && typeof parsed === 'object' ? parsed : undefined;
+			const parsed: unknown = JSON.parse(response);
+			return parsed && typeof parsed === 'object' ? (parsed as PininAccount) : undefined;
 		} catch {
 			return undefined;
 		}
@@ -126,23 +162,23 @@ function unwrap(response: unknown): Record<string, any> | undefined {
 
 	if (typeof response !== 'object') return undefined;
 
-	const candidate = response as Record<string, any>;
+	const candidate = response as PininAccount;
 
 	if (candidate.plan) return candidate;
-	if (candidate.body && typeof candidate.body === 'object') return candidate.body;
-	if (candidate.data && typeof candidate.data === 'object') return candidate.data;
+	if (candidate.body && typeof candidate.body === 'object') return candidate.body as PininAccount;
+	if (candidate.data && typeof candidate.data === 'object') return candidate.data as PininAccount;
 
 	return candidate;
 }
 
 function describeTestFailure(error: unknown, apiKey: string): string {
-	const err = error as Record<string, any> | undefined;
+	const err = error as CredentialFailure | undefined;
 
 	const body =
 		err?.response?.body ?? err?.response?.data ?? err?.body ?? err?.data ?? err?.cause?.response?.body;
 
 	const apiError =
-		body && typeof body === 'object' ? (body as Record<string, any>).error : undefined;
+		body && typeof body === 'object' ? (body as { error?: PininErrorBody }).error : undefined;
 
 	const status = err?.httpCode ?? err?.statusCode ?? err?.response?.status;
 

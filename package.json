@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-pinin",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "n8n community node for Pinin photo restoration — restore, colorize, deblur and upscale historical photographs through the Pinin API.",
   "keywords": [
     "n8n-community-node-package",
@@ -34,7 +34,8 @@
   },
   "scripts": {
     "build": "tsc && node scripts/copy-assets.mjs",
-    "test": "npm run build && node tests/run.mjs"
+    "test": "npm run build && node tests/run.mjs",
+    "lint": "n8n-node lint"
   },
   "n8n": {
     "n8nNodesApiVersion": 1,
@@ -43,12 +44,14 @@
     ],
     "nodes": [
       "dist/nodes/Pinin/Pinin.node.js"
-    ]
+    ],
+    "strict": true
   },
   "peerDependencies": {
     "n8n-workflow": "*"
   },
   "devDependencies": {
+    "@n8n/node-cli": "0.58.8",
     "@types/node": "^22.20.7",
     "n8n-workflow": "^2.49.6",
     "typescript": "^5.9.3"

@@ -4,19 +4,11 @@ exports.PininApi = exports.PININ_CREDENTIAL_NAME = exports.DEFAULT_BASE_URL = vo
 exports.DEFAULT_BASE_URL = 'https://pinin.ai/api/v1';
 /** The one place the credential type name is written down. */
 exports.PININ_CREDENTIAL_NAME = 'pininApi';
-/**
- * Anything a Pinin API key can see is scoped to the account that minted it, so
- * the only thing a credential needs to carry is the key itself and, for
- * self-hosted proxies or a staging deployment, the base URL.
- *
- * The key is `pnn_live_…`. It is minted in the Pinin dashboard and can only be
- * minted by an active Enterprise plan, which is also what the API checks on
- * every restoration request — see https://pinin.ai/developers/docs.
- */
 class PininApi {
     constructor() {
         this.name = exports.PININ_CREDENTIAL_NAME;
         this.displayName = 'Pinin API';
+        this.icon = { light: 'file:pinin.svg', dark: 'file:pinin.dark.svg' };
         this.documentationUrl = 'https://pinin.ai/developers/docs';
         this.properties = [
             {
@@ -67,9 +59,14 @@ class PininApi {
                 return { status: 'Error', message: 'An API key is required. Keys start with pnn_live_.' };
             }
             try {
-                const response = await this.helpers.request({
+                // `ICredentialTestFunctions` still types only the deprecated `request`
+                // helper; the runtime has carried `httpRequest` for years and the
+                // community-node ruleset requires it, so the narrow cast is the type
+                // catching up, not a behaviour change.
+                const { httpRequest } = this.helpers;
+                const response = await httpRequest({
                     method: 'GET',
-                    uri: url,
+                    url,
                     headers: {
                         Authorization: `Bearer ${apiKey}`,
                         Accept: 'application/json',

@@ -2,18 +2,10 @@ import type { IAuthenticateGeneric, ICredentialTestFunction, ICredentialType, IN
 export declare const DEFAULT_BASE_URL = "https://pinin.ai/api/v1";
 /** The one place the credential type name is written down. */
 export declare const PININ_CREDENTIAL_NAME = "pininApi";
-/**
- * Anything a Pinin API key can see is scoped to the account that minted it, so
- * the only thing a credential needs to carry is the key itself and, for
- * self-hosted proxies or a staging deployment, the base URL.
- *
- * The key is `pnn_live_…`. It is minted in the Pinin dashboard and can only be
- * minted by an active Enterprise plan, which is also what the API checks on
- * every restoration request — see https://pinin.ai/developers/docs.
- */
 export declare class PininApi implements ICredentialType {
     name: string;
     displayName: string;
+    icon: ICredentialType['icon'];
     documentationUrl: string;
     properties: INodeProperties[];
     /**

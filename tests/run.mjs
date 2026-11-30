@@ -354,8 +354,9 @@ await check('credential test reports plan and credit balance', async () => {
 		{
 			logger: { debug() {}, info() {}, warn() {}, error() {} },
 			helpers: {
-				request: async (options) =>
-					requestOnce(CREDENTIAL_TYPE, { ...options, url: options.uri }, credentialValues),
+				// The node now calls the non-deprecated `httpRequest` helper,
+				// whose option key is `url` — the mock mirrors that.
+				httpRequest: async (options) => requestOnce(CREDENTIAL_TYPE, options, credentialValues),
 			},
 		},
 		{ id: '1', name: 'Pinin API', type: CREDENTIAL_TYPE, data: { apiKey: API_KEY, baseUrl } },
@@ -646,10 +647,17 @@ await check('the codex file ships next to the compiled node', () => {
 	equal(codex.node, 'n8n-nodes-pinin.pinin', 'codex.node');
 });
 
-await check('the compiled node has no runtime import of n8n-workflow', () => {
+// `n8n-workflow` is a peer dependency that the n8n runtime provides, so a
+// require() of it is expected; the ruleset actively requires it for
+// NodeConnectionTypes and the error classes. What must not happen is the node
+// pulling in any *other* package — verified community nodes ship no runtime
+// dependencies of their own.
+await check('the compiled node requires only n8n-workflow at runtime', () => {
 	const compiled = readFileSync(join(root, 'dist/nodes/Pinin/Pinin.node.js'), 'utf8');
-	if (/require\(\s*['"]n8n-workflow['"]\s*\)/.test(compiled)) {
-		throw new Error('dist/nodes/Pinin/Pinin.node.js requires n8n-workflow at runtime');
+	const required = [...compiled.matchAll(/require\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+	const foreign = required.filter((name) => name !== 'n8n-workflow' && !name.startsWith('.'));
+	if (foreign.length) {
+		throw new Error(`dist/nodes/Pinin/Pinin.node.js requires ${foreign.join(', ')} at runtime`);
 	}
 });
 

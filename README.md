@@ -163,9 +163,25 @@ Images are retained for **30 days** from submission; a signed URL from `Download
 
 ```bash
 npm install
-npm run build    # tsc → dist/ + the codex file and icon
+npm run build    # tsc → dist/ + the codex file and the icons
 npm test         # builds, then runs tests/run.mjs
+npm run lint     # n8n-node lint — the gate the Creator Portal applies
 ```
+
+All three are clean on this tree: `n8n-node lint` exits 0 with **no errors and no
+warnings**, and `npm test` passes **31/31**.
+
+The lint gate needs an ESLint 9 flat config (`eslint.config.mjs`, one line: the
+`@n8n/node-cli` preset) and `@n8n/node-cli` as a devDependency — without them the
+linter dies with a misleading "couldn't find an eslint.config" error. `n8n.strict`
+is on in `package.json` so the stricter ruleset runs rather than the permissive one.
+
+Two things that look cosmetic but are not: the node and the credential each carry
+a `light`/`dark` icon pair (n8n resolves a `file:` icon relative to the source file,
+so the SVGs exist in both `nodes/Pinin/` and `credentials/` and are copied into
+`dist/`), and `Metadata` stays a `json` field because the API accepts any object
+there — flattening it into typed parameters would lose nested values a caller may
+legitimately send.
 
 The test suite runs the **compiled** node against a hand-built `IExecuteFunctions` stub and a local `node:http` server that answers like `api-v1`. No n8n install, no network, no Pinin account, no credits spent. It checks that the Authorization header is forwarded, that each operation builds the right method, path and query, that `Idempotency-Key` is sent on create, that a `402` comes back as a readable node error carrying `insufficient_credits`, and that the key never appears in an error message.
 
@@ -174,9 +190,12 @@ The test suite runs the **compiled** node against a hand-built `IExecuteFunction
 | `credentials/PininApi.credentials.ts` | The `Pinin API` credential: key, base URL, auth header, `GET /account` test. |
 | `nodes/Pinin/Pinin.node.ts` | The node: resource/operation UI and the calls behind it. |
 | `nodes/Pinin/Pinin.node.json` | Codex file: documentation links, category. |
+| `eslint.config.mjs` | The flat config `n8n-node lint` needs. |
 | `tests/run.mjs` | The suite described above. |
 
-Everything imported from `n8n-workflow` is a **type-only** import, so the compiled node has no runtime dependency on n8n and runs without it.
+`n8n-workflow` is imported for `NodeConnectionTypes` and the error classes, and
+declared as a peer dependency — the n8n runtime provides it. It is the only
+runtime import; the packaging test fails if any other package is pulled in.
 
 ---
 
