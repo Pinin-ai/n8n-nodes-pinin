@@ -1,4 +1,13 @@
 name: Release
+# FALLBACK CREDENTIAL, added 2026-12-03 (npm/cli#9969)
+# GitHub mints immutable OIDC subject claims (repo:owner@ID/repo@ID:ref:…) for every
+# repository on this account, and npm's token exchange rejects them with
+# "OIDC token exchange error - package not found". Until npm ships a fix, trusted
+# publishing cannot authenticate, so this job also accepts an NPM_TOKEN secret
+# (granular: one package, publish only, short expiry). The token is written to
+# .npmrc only when the secret exists, so the workflow stays OIDC-only without it.
+# DELETE the step and the secret when npm/cli#9969 closes.
+
 
 # Publishes `n8n-nodes-pinin` from a tag with npm trusted publishing (OIDC): no
 # token, no secret, nothing that expires.
@@ -49,6 +58,13 @@ jobs:
 
       - name: Build and test
         run: npm test
+
+      # npm/cli#9969 fallback — a no-op unless the NPM_TOKEN secret exists.
+      - name: npm token fallback
+        if: ${{ secrets.NPM_TOKEN != '' }}
+        run: echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" >> ~/.npmrc
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish
         run: npm publish --access public
