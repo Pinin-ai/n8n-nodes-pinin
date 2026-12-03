@@ -4,7 +4,7 @@ name: Release
 # token, no secret, nothing that expires.
 #
 # Requires, once, on npmjs.com → package → Settings → Trusted Publisher:
-#   Organization or user: UmbertoBiz
+#   Organization or user: Pinin-ai
 #   Repository:           n8n-nodes-pinin
 #   Workflow filename:    release.yml
 #   Environment name:     (leave empty — this workflow declares none)

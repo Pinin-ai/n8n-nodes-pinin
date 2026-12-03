@@ -19,10 +19,10 @@
     "name": "Pinin",
     "email": "social@pinin.ai"
   },
-  "homepage": "https://github.com/UmbertoBiz/n8n-nodes-pinin",
+  "homepage": "https://github.com/Pinin-ai/n8n-nodes-pinin",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/UmbertoBiz/n8n-nodes-pinin.git"
+    "url": "git+https://github.com/Pinin-ai/n8n-nodes-pinin.git"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -57,7 +57,7 @@
     "typescript": "^5.9.3"
   },
   "bugs": {
-    "url": "https://github.com/UmbertoBiz/n8n-nodes-pinin/issues"
+    "url": "https://github.com/Pinin-ai/n8n-nodes-pinin/issues"
   },
   "publishConfig": {
     "access": "public"
